@@ -6,7 +6,9 @@ const blockedPatterns = [
   /\b(?:all|those|these)\s+\w+(?:\s+\w+){0,2}\s+(?:are|should be)\s+(?:subhuman|vermin|worthless)\b/i,
 ];
 
+const geminiModel = "gemini-3.8-flash";
 let warnedAboutMissingApiKey = false;
+let commentaryCooldownUntil = 0;
 const answerUnavailable =
   "I cannot answer that based on the current match data.";
 
@@ -55,7 +57,7 @@ const requestGemini = async ({
   }
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -65,7 +67,9 @@ const requestGemini = async ({
   );
 
   if (!response.ok) {
-    throw new Error(`Gemini API returned HTTP ${response.status}`);
+    const error = new Error(`Gemini API returned HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
   }
 
   const responseBody = await response.json();
@@ -155,6 +159,13 @@ const toCommentaryLine = (text) => {
 };
 
 export const generateBallCommentary = async (ball) => {
+  if (
+    process.env.ENABLE_AI_COMMENTARY === "false" ||
+    Date.now() < commentaryCooldownUntil
+  ) {
+    return fallbackCommentary(ball);
+  }
+
   const ballData = {
     over: ball.over,
     ballInOver: ball.ballInOver,
@@ -171,16 +182,28 @@ export const generateBallCommentary = async (ball) => {
 
   try {
     const generatedText = await requestGemini({
-        prompt: [
-          "Generate exactly one lively, concise line of cricket commentary, no more than 20 words.",
-          "Use only the provided ball data. Do not infer or add events.",
-          `Ball data JSON: ${JSON.stringify(ballData)}`,
-        ].join("\n"),
+      prompt: [
+        "Generate exactly one lively, concise line of cricket commentary, no more than 20 words.",
+        "Use only the provided ball data. Do not infer or add events.",
+        `Ball data JSON: ${JSON.stringify(ballData)}`,
+      ].join("\n"),
     });
 
     const commentary = generatedText ? toCommentaryLine(generatedText) : "";
     return commentary || fallbackCommentary(ball);
   } catch (error) {
+    if (error?.status === 429) {
+      const now = Date.now();
+      const alreadyCoolingDown = now < commentaryCooldownUntil;
+      commentaryCooldownUntil = now + 60_000;
+      if (!alreadyCoolingDown) {
+        console.warn(
+          "Gemini rate limited (429); pausing AI commentary for 60s and using fallback."
+        );
+      }
+      return fallbackCommentary(ball);
+    }
+
     console.error("Gemini commentary failed; using deterministic fallback:", error);
     return fallbackCommentary(ball);
   }
@@ -192,33 +215,33 @@ const fallbackMatchAnswer = (matchSummary, question) => {
   if (/\btop scorer\b|\bmost runs\b|\bleading scorer\b/.test(normalizedQuestion)) {
     const topScorer = matchSummary.topScorers?.[0];
     if (topScorer) {
-        return `${topScorer.name} is the top scorer with ${topScorer.runs} runs from ${topScorer.balls} balls.`;
+      return `${topScorer.name} is the top scorer with ${topScorer.runs} runs from ${topScorer.balls} balls.`;
     }
     return answerUnavailable;
   }
 
   if (/\brun rate\b|\brunrate\b/.test(normalizedQuestion)) {
     if (matchSummary.runRate !== undefined && matchSummary.runRate !== null) {
-        return `The current run rate is ${matchSummary.runRate}.`;
+      return `The current run rate is ${matchSummary.runRate}.`;
     }
     return answerUnavailable;
   }
 
   if (/\bwickets?\b/.test(normalizedQuestion)) {
     if (matchSummary.wickets !== undefined && matchSummary.wickets !== null) {
-        return `${matchSummary.battingTeam} has lost ${matchSummary.wickets} wickets.`;
+      return `${matchSummary.battingTeam} has lost ${matchSummary.wickets} wickets.`;
     }
     return answerUnavailable;
   }
 
   if (/\bscore\b|\bruns?\b|\btotal\b/.test(normalizedQuestion)) {
     if (
-        matchSummary.score !== undefined &&
-        matchSummary.score !== null &&
-        matchSummary.wickets !== undefined &&
-        matchSummary.overs !== undefined
+      matchSummary.score !== undefined &&
+      matchSummary.score !== null &&
+      matchSummary.wickets !== undefined &&
+      matchSummary.overs !== undefined
     ) {
-        return `Current score: ${matchSummary.battingTeam} ${matchSummary.score}/${matchSummary.wickets} after ${matchSummary.overs} overs.`;
+      return `Current score: ${matchSummary.battingTeam} ${matchSummary.score}/${matchSummary.wickets} after ${matchSummary.overs} overs.`;
     }
   }
 
@@ -228,12 +251,12 @@ const fallbackMatchAnswer = (matchSummary, question) => {
 export const answerMatchQuestion = async (matchSummary, question) => {
   try {
     const generatedText = await requestGemini({
-        systemInstruction:
-          "You are a factual cricket match assistant for Krikbuzz Live. Answer the user's question ONLY using the JSON match data provided. Never invent, estimate, or assume any statistics, players, or historical facts not present in the JSON. If the provided data cannot answer the question, explicitly say: 'I cannot answer that based on the current match data.' Keep the answer concise (1-3 sentences).",
-        prompt: [
-          `Match data JSON: ${JSON.stringify(matchSummary)}`,
-          `User question: ${JSON.stringify(question)}`,
-        ].join("\n"),
+      systemInstruction:
+        "You are a factual cricket match assistant for Krikbuzz Live. Answer the user's question ONLY using the JSON match data provided. Never invent, estimate, or assume any statistics, players, or historical facts not present in the JSON. If the provided data cannot answer the question, explicitly say: 'I cannot answer that based on the current match data.' Keep the answer concise (1-3 sentences).",
+      prompt: [
+        `Match data JSON: ${JSON.stringify(matchSummary)}`,
+        `User question: ${JSON.stringify(question)}`,
+      ].join("\n"),
     });
 
     return generatedText?.trim() || fallbackMatchAnswer(matchSummary, question);
