@@ -7,14 +7,18 @@ import authRoutes from "./routes/auth.js";
 import matchesRoutes from "./routes/matches.js";
 import predictionsRoutes from "./routes/predictions.js";
 import chatRoutes from "./routes/chat.js";
+import askRoutes from "./routes/ask.js";
+import Ball from "./models/Ball.js";
 import {
   onBallGenerated,
   startDemoSimulator,
 } from "./services/simulator.js";
 import {
   broadcastBall,
+  broadcastEvent,
   initWebSocketHub,
 } from "./services/wsHub.js";
+import { generateBallCommentary } from "./services/ai.js";
 
 dotenv.config();
 
@@ -26,6 +30,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/matches", matchesRoutes);
 app.use("/api/matches", predictionsRoutes);
 app.use("/api/matches", chatRoutes);
+app.use("/api/matches", askRoutes);
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
@@ -33,7 +38,28 @@ app.get("/api/health", (_req, res) => {
 
 const server = createServer(app);
 initWebSocketHub(server);
-onBallGenerated((matchId, ball) => broadcastBall(matchId, ball));
+onBallGenerated((matchId, ball) => {
+  broadcastBall(matchId, ball);
+
+  generateBallCommentary(ball)
+    .then(async (commentary) => {
+      const update = await Ball.updateOne(
+        { matchId, seq: ball.seq },
+        { $set: { commentary } }
+      );
+      if (update.matchedCount === 0) {
+        throw new Error(`Ball ${matchId}:${ball.seq} was not found for commentary`);
+      }
+      broadcastEvent(matchId, {
+        type: "commentary",
+        seq: ball.seq,
+        commentary,
+      });
+    })
+    .catch((error) => {
+      console.error("Ball commentary update failed:", error);
+    });
+});
 
 const startServer = async () => {
   await connectDB();
