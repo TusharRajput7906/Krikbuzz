@@ -6,6 +6,7 @@ import connectDB from "./config/db.js";
 import authRoutes from "./routes/auth.js";
 import matchesRoutes from "./routes/matches.js";
 import predictionsRoutes from "./routes/predictions.js";
+import chatRoutes from "./routes/chat.js";
 import {
   onBallGenerated,
   startDemoSimulator,
@@ -24,6 +25,7 @@ app.use(express.json());
 app.use("/api/auth", authRoutes);
 app.use("/api/matches", matchesRoutes);
 app.use("/api/matches", predictionsRoutes);
+app.use("/api/matches", chatRoutes);
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
