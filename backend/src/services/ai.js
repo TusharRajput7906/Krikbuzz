@@ -210,38 +210,184 @@ export const generateBallCommentary = async (ball) => {
 };
 
 const fallbackMatchAnswer = (matchSummary, question) => {
-  const normalizedQuestion = question.toLowerCase();
+  const normalizedQuestion = question.trim().toLowerCase();
+  if (matchSummary.isRealMatch) {
+    const innings = Array.isArray(matchSummary.score) ? matchSummary.score : [];
+    const scoreText = innings
+      .map((item, index) => {
+        if (!item || typeof item !== "object") {
+          return "";
+        }
+        const label = item.inning || `Innings ${index + 1}`;
+        const runs = item.r ?? "—";
+        const wickets = item.w;
+        const score = `${runs}${wickets !== undefined && wickets !== null ? `/${wickets}` : ""}`;
+        const overs =
+          item.o !== undefined && item.o !== null ? ` (${item.o} ov)` : "";
+        return `${label}: ${score}${overs}`;
+      })
+      .filter(Boolean)
+      .join(" | ") || "Score unavailable";
 
-  if (/\btop scorer\b|\bmost runs\b|\bleading scorer\b/.test(normalizedQuestion)) {
-    const topScorer = matchSummary.topScorers?.[0];
-    if (topScorer) {
-      return `${topScorer.name} is the top scorer with ${topScorer.runs} runs from ${topScorer.balls} balls.`;
+    if (/\b(?:venue|where|stadium|ground|location)\b/.test(normalizedQuestion)) {
+      return `${matchSummary.title} is being played at ${matchSummary.venue || "an unlisted venue"}.`;
     }
-    return answerUnavailable;
+
+    if (/\b(?:date|when|time|day)\b/.test(normalizedQuestion)) {
+      return `Match date: ${matchSummary.date || "not listed"}.`;
+    }
+
+    if (/\b(?:type|format|t20|odi|test)\b/.test(normalizedQuestion)) {
+      return `Match format: ${(matchSummary.matchType || "unknown").toUpperCase()}.`;
+    }
+
+    if (/\b(?:team|teams|playing|who vs who|vs)\b/.test(normalizedQuestion)) {
+      const teams = Array.isArray(matchSummary.teams)
+        ? matchSummary.teams.join(" vs ")
+        : "";
+      return `${teams} (${matchSummary.title})`;
+    }
+
+    if (/\b(?:over|overs)\b/.test(normalizedQuestion)) {
+      const overs = innings
+        .map((item) => item?.o)
+        .filter((value) => value !== undefined && value !== null);
+      return overs.length
+        ? `Overs: ${overs.join(" | ")}.`
+        : `Overs: ${scoreText}.`;
+    }
+
+    if (
+      /\b(?:top scorer|highest|bowler|most wickets|last ball|recent)\b/.test(
+        normalizedQuestion
+      )
+    ) {
+      return `Ball-by-ball player stats aren't included in the live summary feed for this real match. Current score: ${scoreText}.`;
+    }
+
+    if (
+      /\b(?:score|runs?|wickets?|total|innings?|match|status|winning|result)\b/.test(
+        normalizedQuestion
+      )
+    ) {
+      return `${matchSummary.title} — ${scoreText}. Status: ${matchSummary.status || "not listed"}`;
+    }
+
+    return "Please ask only match-related questions.";
   }
 
-  if (/\brun rate\b|\brunrate\b/.test(normalizedQuestion)) {
-    if (matchSummary.runRate !== undefined && matchSummary.runRate !== null) {
-      return `The current run rate is ${matchSummary.runRate}.`;
-    }
-    return answerUnavailable;
+  const isScoreOrStatus = /\b(?:score|runs?|total|status|match)\b/.test(normalizedQuestion);
+  const isRunRate = /\b(?:run rate|rr)\b/.test(normalizedQuestion);
+  const isTopScorer =
+    /\b(?:top scorer|highest|most runs|batter|batsman|batting)\b/.test(normalizedQuestion);
+  const isBowlerOrWickets =
+    /\b(?:wicket|bowler|most wickets|bowling)\b/.test(normalizedQuestion);
+  const isOversOrBalls =
+    /\b(?:over|overs|balls?|legal)\b/.test(normalizedQuestion);
+  const isTeams =
+    /\b(?:team|teams|playing|vs)\b/.test(normalizedQuestion);
+  const isRecent =
+    /\b(?:last ball|recent|latest|previous|commentary)\b/.test(normalizedQuestion);
+
+  if (
+    !isScoreOrStatus &&
+    !isRunRate &&
+    !isTopScorer &&
+    !isBowlerOrWickets &&
+    !isOversOrBalls &&
+    !isTeams &&
+    !isRecent
+  ) {
+    return "Please ask only match-related questions.";
   }
 
-  if (/\bwickets?\b/.test(normalizedQuestion)) {
-    if (matchSummary.wickets !== undefined && matchSummary.wickets !== null) {
-      return `${matchSummary.battingTeam} has lost ${matchSummary.wickets} wickets.`;
-    }
-    return answerUnavailable;
+  if (isRunRate) {
+    return matchSummary.runRate !== undefined && matchSummary.runRate !== null
+      ? `${matchSummary.runRate}`
+      : answerUnavailable;
   }
 
-  if (/\bscore\b|\bruns?\b|\btotal\b/.test(normalizedQuestion)) {
+  if (isTopScorer) {
+    if (!Array.isArray(matchSummary.topScorers) || matchSummary.topScorers.length === 0) {
+      return answerUnavailable;
+    }
+    const highestRuns = Math.max(
+      ...matchSummary.topScorers.map((player) => player.runs ?? 0)
+    );
+    const leaders = matchSummary.topScorers.filter(
+      (player) => (player.runs ?? 0) === highestRuns
+    );
+    if (!leaders.length) {
+      return answerUnavailable;
+    }
+    const details = leaders
+      .map((player) => `${player.name} - ${player.runs} runs from ${player.balls} balls`)
+      .join("; ");
+    return `Top batter(s): ${details}.`;
+  }
+
+  if (isBowlerOrWickets) {
+    if (!Array.isArray(matchSummary.topBowlers) || matchSummary.topBowlers.length === 0) {
+      return answerUnavailable;
+    }
+    const highestWickets = Math.max(
+      ...matchSummary.topBowlers.map((player) => player.wickets ?? 0)
+    );
+    const leaders = matchSummary.topBowlers.filter(
+      (player) => (player.wickets ?? 0) === highestWickets
+    );
+    if (!leaders.length) {
+      return answerUnavailable;
+    }
+    const details = leaders
+      .map((player) => {
+        const legalBalls = player.legalBalls ?? 0;
+        const overs = `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+        return `${player.name} - ${player.wickets} wickets, ${player.runsConceded} runs conceded from ${overs} overs (${legalBalls} balls)`;
+      })
+      .join("; ");
+    return `Top bowler(s): ${details}.`;
+  }
+
+  if (isOversOrBalls) {
+    return matchSummary.overs !== undefined && matchSummary.overs !== null
+      ? `${matchSummary.overs} overs.`
+      : answerUnavailable;
+  }
+
+  if (isTeams) {
+    if (matchSummary.battingTeam && matchSummary.bowlingTeam) {
+      return `${matchSummary.battingTeam} vs ${matchSummary.bowlingTeam}${matchSummary.title ? ` - ${matchSummary.title}` : ""}.`;
+    }
+    return matchSummary.title || answerUnavailable;
+  }
+
+  if (isRecent) {
+    if (!Array.isArray(matchSummary.recentBalls) || matchSummary.recentBalls.length === 0) {
+      return answerUnavailable;
+    }
+    const latest = matchSummary.recentBalls[matchSummary.recentBalls.length - 1];
+    const outcome = latest.isWicket
+      ? `wicket (${latest.wicketType || "wicket"})`
+      : `${(latest.runs ?? 0) + (latest.extras ?? 0)} run(s)`;
+    const commentary = latest.commentary
+      ? ` Commentary: ${latest.commentary}`
+      : "";
+    return `Latest ball: over ${latest.over ?? "?"}, ball ${latest.ballInOver ?? "?"}, ${outcome}.${commentary}`;
+  }
+
+  if (isScoreOrStatus) {
     if (
       matchSummary.score !== undefined &&
       matchSummary.score !== null &&
       matchSummary.wickets !== undefined &&
-      matchSummary.overs !== undefined
+      matchSummary.wickets !== null &&
+      matchSummary.overs !== undefined &&
+      matchSummary.overs !== null &&
+      matchSummary.runRate !== undefined &&
+      matchSummary.runRate !== null
     ) {
-      return `Current score: ${matchSummary.battingTeam} ${matchSummary.score}/${matchSummary.wickets} after ${matchSummary.overs} overs.`;
+      return `${matchSummary.battingTeam || matchSummary.title || "The batting team"}: ${matchSummary.score}/${matchSummary.wickets} from ${matchSummary.overs} overs, run rate ${matchSummary.runRate}. Status: ${matchSummary.status || "unknown"}.`;
     }
   }
 
@@ -249,19 +395,28 @@ const fallbackMatchAnswer = (matchSummary, question) => {
 };
 
 export const answerMatchQuestion = async (matchSummary, question) => {
+  const fallbackAnswer = fallbackMatchAnswer(matchSummary, question);
+  if (fallbackAnswer === "Please ask only match-related questions.") {
+    return fallbackAnswer;
+  }
+
   try {
+    const systemInstruction = matchSummary.isRealMatch
+      ? "You are a factual cricket match assistant for Krikbuzz Live. Answer ONLY using the provided matchSummary JSON. For real matches, score is an array of innings objects shaped like { r: runs, w: wickets, o: overs, inning: inningsName }. Answer questions about teams, match name, format (matchType), status, venue, date, runs, wickets, and overs directly from those fields. Never invent or estimate numbers, players, innings, or ball-by-ball details. If the requested information is missing, say exactly: 'I cannot answer that based on the current match data.' If the question is unrelated to this match, say exactly: 'Please ask only match-related questions.'"
+      : "You are a cricket match assistant for Krikbuzz Live. Answer the user's question ONLY using the provided JSON match data (`matchSummary`). Never invent or estimate numbers. For real matches, the JSON contains only CricketData.org match fields; do not infer missing ball-by-ball statistics or innings details. If the question is NOT about this match (for example greetings like 'hi', general knowledge, weather, or unrelated topics), reply with EXACTLY: 'Please ask only match-related questions.' If it IS about the match but the specific stat is missing from the JSON, reply with: 'I cannot answer that based on the current match data.'";
     const generatedText = await requestGemini({
-      systemInstruction:
-        "You are a factual cricket match assistant for Krikbuzz Live. Answer the user's question ONLY using the JSON match data provided. Never invent, estimate, or assume any statistics, players, or historical facts not present in the JSON. If the provided data cannot answer the question, explicitly say: 'I cannot answer that based on the current match data.' Keep the answer concise (1-3 sentences).",
+      systemInstruction,
       prompt: [
         `Match data JSON: ${JSON.stringify(matchSummary)}`,
         `User question: ${JSON.stringify(question)}`,
       ].join("\n"),
     });
 
-    return generatedText?.trim() || fallbackMatchAnswer(matchSummary, question);
+    return generatedText?.trim() || fallbackAnswer;
   } catch (error) {
-    console.error("Gemini match Q&A failed; using grounded fallback:", error);
+    if (error?.status !== 429) {
+      console.error("Gemini match Q&A failed; using grounded fallback:", error);
+    }
     return fallbackMatchAnswer(matchSummary, question);
   }
 };

@@ -8,6 +8,7 @@ import matchesRoutes from "./routes/matches.js";
 import predictionsRoutes from "./routes/predictions.js";
 import chatRoutes from "./routes/chat.js";
 import askRoutes from "./routes/ask.js";
+import realMatchesRoutes from "./routes/realMatches.js";
 import Ball from "./models/Ball.js";
 import {
   onBallGenerated,
@@ -31,6 +32,7 @@ app.use("/api/matches", matchesRoutes);
 app.use("/api/matches", predictionsRoutes);
 app.use("/api/matches", chatRoutes);
 app.use("/api/matches", askRoutes);
+app.use("/api/real-matches", realMatchesRoutes);
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });

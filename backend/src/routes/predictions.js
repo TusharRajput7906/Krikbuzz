@@ -3,6 +3,7 @@ import Match from "../models/Match.js";
 import Prediction from "../models/Prediction.js";
 import User from "../models/User.js";
 import { authenticate } from "../middleware/auth.js";
+import { getRealMatchById } from "./realMatches.js";
 
 const validBuckets = ["0-5", "6-10", "11+"];
 const router = express.Router();
@@ -23,13 +24,16 @@ router.post("/:id/predictions", authenticate, async (req, res, next) => {
   try {
     const match = await Match.findOne({ matchId: req.params.id });
     if (!match) {
-      return res.status(404).json({ error: "Match not found" });
+      const realMatch = await getRealMatchById(req.params.id);
+      if (!realMatch) {
+        return res.status(404).json({ error: "Match not found" });
+      }
     }
 
-    if (
+    if (match && (
       innings < match.currentInnings ||
       (innings === match.currentInnings && match.legalBalls > over * 6)
-    ) {
+    )) {
       return res
         .status(400)
         .json({ error: "Predictions for this over are locked" });
