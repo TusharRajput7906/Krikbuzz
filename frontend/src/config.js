@@ -1,3 +1,6 @@
+const defaultApiBase = "https://krikbuzz-live-backend-gj41.onrender.com";
+
 export const API_BASE =
-  import.meta.env.VITE_API_URL || "http://localhost:5000";
-export const WS_BASE = import.meta.env.VITE_WS_URL || "ws://localhost:5000";
+  import.meta.env.VITE_API_URL || defaultApiBase;
+export const WS_BASE =
+  import.meta.env.VITE_WS_URL || API_BASE.replace(/^http/, "ws");

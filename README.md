@@ -51,7 +51,18 @@ npm run dev
 ```
 
 Open the Vite URL printed in the terminal (normally `http://localhost:5173`).
-The demo simulator starts after the backend connects to MongoDB.
+The frontend defaults to the deployed backend at
+`https://krikbuzz-live-backend-gj41.onrender.com`; its WebSocket URL is derived
+as `wss://...`. To use the local backend instead, set this before `npm run dev`
+in the frontend terminal:
+
+```powershell
+$env:VITE_API_URL = "http://localhost:5000"
+npm run dev
+```
+
+`VITE_WS_URL` can be set separately if the WebSocket endpoint uses a different
+host. The local demo simulator starts after the backend connects to MongoDB.
 
 ## Tests
 
